@@ -1,0 +1,10 @@
+<Project>
+  <!-- Settings shared by every project. Projects that need Windows APIs (the WPF app) override
+       TargetFramework with net10.0-windows10.0.22621.0; Core and engines stay plain net10.0. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+</Project>

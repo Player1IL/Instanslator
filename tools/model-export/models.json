@@ -1,0 +1,10 @@
+[
+  {
+    "pair": "en-ru",
+    "model": "Helsinki-NLP/opus-mt-en-ru"
+  },
+  {
+    "pair": "he-en",
+    "model": "Helsinki-NLP/opus-mt-tc-big-he-en"
+  }
+]

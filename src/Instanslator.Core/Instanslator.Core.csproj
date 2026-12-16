@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Engine-agnostic core: no package references, no Windows APIs. -->
+
+</Project>

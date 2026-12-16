@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Translation engine: Opus-MT (Marian) models exported to ONNX, run with ONNX Runtime. -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\Instanslator.Core\Instanslator.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" />
+    <PackageReference Include="Microsoft.ML.Tokenizers" />
+  </ItemGroup>
+
+</Project>

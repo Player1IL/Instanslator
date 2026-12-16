@@ -1,0 +1,18 @@
+# .NET
+bin/
+obj/
+.vs/
+*.user
+
+# Downloaded / exported models (large, reproducible with tools/model-export)
+models/
+
+# Python tooling environment and Hugging Face cache
+tools/.venv/
+tools/.cache/
+__pycache__/
+
+# Spike reports
+spike-results*.md
+
+.fake

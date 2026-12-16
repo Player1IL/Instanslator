@@ -1,0 +1,9 @@
+# English samples: UI text, dialogue and everyday sentences
+Hello, how are you?
+File saved successfully.
+Click the button below to continue.
+Are you sure you want to delete this item? This action cannot be undone.
+The quick brown fox jumps over the lazy dog.
+Press any key to start the game.
+Settings
+Your download will begin shortly.
