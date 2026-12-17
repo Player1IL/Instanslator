@@ -54,7 +54,7 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
-$modelsRoot = Join-Path $root 'models'
+$modelsRoot = Join-Path $root 'models/translation'
 $listPath = Join-Path $PSScriptRoot 'models.json'
 
 function Read-ModelList {

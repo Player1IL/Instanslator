@@ -5,55 +5,88 @@ Offline Windows app that translates a selected region of the screen (and later, 
 
 ## Status
 
-Translation core and the first engine (Opus-MT through ONNX Runtime) are done and tested.
+Translation (Spike A) and OCR (Spike B) work end to end on images: image → OCR → text blocks →
+translation. The app shell, screen capture and overlay come next.
 
-| Pair | Model |
-|---|---|
-| English → Russian | `Helsinki-NLP/opus-mt-en-ru` |
-| Hebrew → English | `Helsinki-NLP/opus-mt-tc-big-he-en` |
+| Pair | OCR | Translation model |
+|---|---|---|
+| English → Russian | Windows OCR (Tesseract as fallback) | `Helsinki-NLP/opus-mt-en-ru` |
+| Hebrew → English | Tesseract 5 (Windows OCR has no Hebrew) | `Helsinki-NLP/opus-mt-tc-big-he-en` |
 
 ## Layout
 
 ```
-src/Instanslator.Core                     Engine-agnostic: contracts, TranslationService, model discovery,
-                                          text normalization, sentence splitting. No package references.
-src/Instanslator.Translation.Marian       Engine: Opus-MT (Marian) models in ONNX format, ONNX Runtime.
+src/Instanslator.Core                     Engine-agnostic: contracts, TranslationService, OcrService,
+                                          the image → translation pipeline, text and image helpers.
+                                          No package references.
+src/Instanslator.Translation.Marian       Translation engine: Opus-MT (Marian) models in ONNX format, ONNX Runtime.
+src/Instanslator.Ocr.Windows              OCR engine: Windows.Media.Ocr (built into Windows).
+src/Instanslator.Ocr.Tesseract            OCR engine: Tesseract 5 LSTM (TesseractOCR package).
+src/Instanslator.Windows                  Windows-only helpers (image file loading; later capture).
 spikes/Instanslator.Spike.Translation     Command-line harness over TranslationService.
+spikes/Instanslator.Spike.Ocr             Command-line harness over OCR and the whole image pipeline.
 tests/                                    xUnit v3 tests (Microsoft.Testing.Platform).
+tests/fixtures/ocr                        Rendered UI-text images with their expected text.
 tools/model-export                        Python script that exports Opus-MT models to ONNX.
-models/                                   Exported models, one folder each (gitignored).
+tools/ocr-data                            Downloads Tesseract language data.
+tools/ocr-fixtures                        Renders the OCR fixtures.
+models/translation, models/ocr            Downloaded / exported models (gitignored).
 ```
 
-## How translation is put together
+## How it is put together
 
 ```
-app ──▶ TranslationService ──▶ ITranslationEngine ──▶ ITranslator
-          │  picks a model per language pair            (one per loaded model)
-          │  normalizes text (TextNormalizers)
-          │  splits sentences (SentenceSplitter)
-          ▼
-        ModelCatalog: models/<folder>/manifest.json → { engine, model_id, source, target }
+PixelImage ──▶ ImageTranslator
+                 │ 1. OcrService ──▶ IOcrEngine (Windows OCR, Tesseract, …)     → lines with positions
+                 │ 2. TextBlockBuilder                                          → paragraphs in reading order
+                 │ 3. TranslationService ──▶ ITranslationEngine ──▶ ITranslator → one translation per block
+                 ▼
+               ImageTranslation: each block's text, bounds and translation
 ```
 
 - The app depends only on `Instanslator.Core`. Engines are registered once at startup.
+- OCR and translation follow the same pattern: a service picks an engine for the language (or
+  pair); `EnginePreference` decides when several qualify, otherwise registration order.
+- `TextBlockBuilder` joins wrapped lines into one block (so a sentence split over lines is
+  translated whole), keeps separate UI elements apart, and orders blocks right-to-left for
+  Hebrew and Arabic.
+
+### Translation
+
+```
+TranslationService ── normalizes text (TextNormalizers), splits sentences (SentenceSplitter)
+        ▼
+ModelCatalog: models/translation/<folder>/manifest.json → { engine, model_id, source, target }
+```
+
 - Each model folder's `manifest.json` names the engine that loads it, so several engines can
-  live side by side in `models/`. When two engines offer the same pair,
-  `TranslationServiceOptions.EnginePreference` decides; otherwise registration order.
+  live side by side.
 - `TranslatorCapabilities` lets the pipeline adapt: `UsesContext` engines (LLMs) get the whole text
   instead of one sentence at a time; `RequiresNetwork` marks engines the UI should flag.
 - `TranslationQuality` (Fast / Accurate) is mapped by each engine to its own options
   (Marian: int8 / fp32 weights).
 
-### Adding a translation engine
+### OCR
 
-1. Create `src/Instanslator.Translation.<Name>` referencing only `Instanslator.Core`
-   (plus whatever packages the engine needs).
-2. Implement `ITranslationEngine` (stable `Id`, `Load`) and `ITranslator` (`TranslateAsync`).
-   - File-based models: give each model folder a `manifest.json` with `"engine": "<your Id>"`.
-   - Non-file models (a cloud service): return them from `GetBuiltInModels()`.
-3. Register it where engines are listed (today: `spikes/.../Program.cs`; later the app's startup).
-4. Add a test project. `tests/Instanslator.Core.Tests/Translation/FakeEngine.cs` shows the
-   minimal contract.
+- An `IOcrEngine` reports the languages it can read *on this machine* (installed Windows language
+  packs, Tesseract data files present), so `OcrService` only offers what works.
+- Engines take a BGRA `PixelImage` and return lines in that image's coordinates; each engine does
+  its own preprocessing (upscaling, inverting dark themes, grayscale).
+- Tesseract loads only the requested language: combining it with English (`heb+eng`) made
+  Tesseract read Hebrew words as Latin letters. `TesseractOcrOptions.SecondaryLanguages` turns it on.
+
+### Adding an engine
+
+1. Create `src/Instanslator.Translation.<Name>` or `src/Instanslator.Ocr.<Name>` referencing only
+   `Instanslator.Core` (plus whatever packages the engine needs).
+2. Implement the contract:
+   - Translation: `ITranslationEngine` (stable `Id`, `Load`) and `ITranslator` (`TranslateAsync`).
+     File-based models get a `manifest.json` with `"engine": "<your Id>"`; non-file models (a cloud
+     service) are returned from `GetBuiltInModels()`.
+   - OCR: `IOcrEngine` (`Id`, `Languages`, `RecognizeAsync`).
+3. Register it where engines are listed (today: the spikes' `Program.cs`; later the app's startup).
+4. Add tests. `tests/Instanslator.Core.Tests/Translation/FakeEngine.cs` and
+   `tests/Instanslator.Core.Tests/Ocr/FakeOcrEngine.cs` show the minimal contracts.
 
 Nothing in Core or in other engines changes.
 
@@ -64,12 +97,14 @@ dotnet build
 dotnet test
 ```
 
-The Marian tests compare against Hugging Face output and skip themselves when `models/` is empty.
+Tests that need data skip themselves when it is missing: the Marian tests without exported models,
+the OCR fixture tests without Tesseract data or a Windows OCR language pack.
 
-## Exporting models
+## Getting models
 
-Developer machine only; needs Python 3.11+. Supported pairs and their Hugging Face models are
-listed in `tools/model-export/models.json`.
+### Translation (developer machine only; needs Python 3.11+)
+
+Supported pairs and their Hugging Face models are listed in `tools/model-export/models.json`.
 
 ```powershell
 ./tools/model-export/export-models.ps1                      # export every listed pair not exported yet
@@ -83,22 +118,49 @@ A new pair is looked up as `Helsinki-NLP/opus-mt-tc-big-<src>-<tgt>`, then `Hels
 Models that cover several target languages (they need a `>>xxx<<` tag) are rejected for now.
 
 The first run creates `tools/.venv`; downloads are cached in `tools/.cache`. Each pair gets the ONNX
-files (fp32 and int8), tokenizer files and `manifest.json` in `models/<pair>/`. If
+files (fp32 and int8), tokenizer files and `manifest.json` in `models/translation/<pair>/`. If
 `tools/model-export/samples/<source>.txt` exists, it also gets `reference.json` (Hugging Face greedy
 translations), which the spike's check and the Marian tests use automatically.
 
-## Running the spike
+### OCR
 
 ```powershell
+./tools/ocr-data/get-tessdata.ps1                     # heb + eng from tessdata_best into models/ocr/tesseract
+./tools/ocr-data/get-tessdata.ps1 -Language rus,ara   # more languages
+./tools/ocr-data/get-tessdata.ps1 -Fast               # smaller, faster, less accurate models
+```
+
+Windows OCR needs no download for languages whose Windows language pack includes OCR
+(Settings → Time & language → Language & region).
+
+### OCR fixtures
+
+`tools/ocr-fixtures/fixtures.json` lists texts, font sizes and light/dark themes;
+`render-fixtures.ps1` (Windows PowerShell 5.1) draws them with ClearType into `tests/fixtures/ocr`,
+each image next to a `.txt` with its expected lines. Add a text or size and re-run; the tests pick up
+new fixtures automatically.
+
+## Running the spikes
+
+```powershell
+# Translation
 dotnet run --project spikes/Instanslator.Spike.Translation -- --list
 dotnet run --project spikes/Instanslator.Spike.Translation -- --pair en-ru
 dotnet run --project spikes/Instanslator.Spike.Translation -- --pair he-en --quality accurate --report spike-results-he-en.md
 dotnet run --project spikes/Instanslator.Spike.Translation -- --pair he-en --interactive
+
+# OCR
+dotnet run --project spikes/Instanslator.Spike.Ocr -- --list
+dotnet run --project spikes/Instanslator.Spike.Ocr -- --image screenshot.png --lang he                  # OCR only
+dotnet run --project spikes/Instanslator.Spike.Ocr -- --image screenshot.png --pair he-en              # OCR + translation
+dotnet run --project spikes/Instanslator.Spike.Ocr -- --bench tests/fixtures/ocr --report spike-results-ocr.md
 ```
 
-With no `--text`, the spike checks itself against the model's `reference.json`.
+With no `--text`, the translation spike checks itself against the model's `reference.json`.
+`--bench` scores every engine and upscale factor on the fixtures (character error rate and time).
 
-## Licenses of the models
+## Licenses
 
-Opus-MT models are CC-BY 4.0: commercial use is allowed with attribution to the
-Helsinki-NLP / OPUS-MT project.
+- Opus-MT models: CC-BY 4.0; commercial use is allowed with attribution to the Helsinki-NLP /
+  OPUS-MT project.
+- Tesseract and its `tessdata_best` models: Apache 2.0.

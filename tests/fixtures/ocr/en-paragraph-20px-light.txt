@@ -1,0 +1,3 @@
+The quick brown fox jumps over the lazy dog.
+Press any key to start the game, or open
+the settings to change your controls.

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- OCR engine: Tesseract 5 (TesseractOCR package, native x64 binaries). Plain net10.0. -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\Instanslator.Core\Instanslator.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="TesseractOCR" />
+  </ItemGroup>
+
+</Project>

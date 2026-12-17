@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Instanslator.Core.Text;
@@ -195,7 +195,7 @@ static async Task<int> RunReferenceCheck(TranslationService service, MarianTrans
 
 internal sealed class CliOptions
 {
-    public string ModelsRoot { get; private set; } = "models";
+    public string ModelsRoot { get; private set; } = "models/translation";
     public LanguagePair? Pair { get; private set; }
     public TranslationQuality Quality { get; private set; } = TranslationQuality.Fast;
     public List<string> Texts { get; } = [];
@@ -247,7 +247,7 @@ internal sealed class CliOptions
         Usage: Instanslator.Spike.Translation --pair <src-tgt> [options]
 
           --pair <src-tgt>     Language pair, e.g. en-ru or he-en
-          --models <dir>       Models folder (default: models)
+          --models <dir>       Translation models folder (default: models/translation)
           --quality <q>        fast (int8) or accurate (fp32); default fast
           --text <text>        Translate this text (repeatable)
           --check              Compare against the model's reference.json (default when no --text)

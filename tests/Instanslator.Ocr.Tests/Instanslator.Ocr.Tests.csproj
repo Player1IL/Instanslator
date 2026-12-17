@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Instanslator.Core\Instanslator.Core.csproj" />
+    <ProjectReference Include="..\..\src\Instanslator.Windows\Instanslator.Windows.csproj" />
+    <ProjectReference Include="..\..\src\Instanslator.Ocr.Windows\Instanslator.Ocr.Windows.csproj" />
+    <ProjectReference Include="..\..\src\Instanslator.Ocr.Tesseract\Instanslator.Ocr.Tesseract.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

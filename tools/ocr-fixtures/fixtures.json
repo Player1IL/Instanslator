@@ -1,0 +1,48 @@
+{
+  "font": "Segoe UI",
+  "sizes": [12, 15, 20],
+  "themes": {
+    "light": { "background": "#FFFFFF", "foreground": "#1F1F1F" },
+    "dark": { "background": "#1E1E1E", "foreground": "#E6E6E6" }
+  },
+  "texts": [
+    {
+      "lang": "en",
+      "name": "dialog",
+      "lines": ["Are you sure you want to delete this item?", "This action cannot be undone."]
+    },
+    {
+      "lang": "en",
+      "name": "paragraph",
+      "lines": [
+        "The quick brown fox jumps over the lazy dog.",
+        "Press any key to start the game, or open",
+        "the settings to change your controls."
+      ]
+    },
+    {
+      "lang": "en",
+      "name": "short",
+      "lines": ["File saved successfully."]
+    },
+    {
+      "lang": "he",
+      "name": "dialog",
+      "lines": ["האם אתה בטוח שברצונך למחוק את הפריט הזה?", "לא ניתן לבטל פעולה זו."]
+    },
+    {
+      "lang": "he",
+      "name": "paragraph",
+      "lines": [
+        "אני אוהב ללמוד שפות חדשות.",
+        "לחץ על מקש כלשהו כדי להתחיל את המשחק, או פתח",
+        "את ההגדרות כדי לשנות את המקשים."
+      ]
+    },
+    {
+      "lang": "he",
+      "name": "short",
+      "lines": ["הקובץ נשמר בהצלחה."]
+    }
+  ]
+}

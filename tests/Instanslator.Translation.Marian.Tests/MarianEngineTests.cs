@@ -74,7 +74,7 @@ public class MarianEngineTests
         var root = ModelsRoot();
         if (!File.Exists(Path.Combine(root, "en-ru", ModelManifest.FileName)))
         {
-            Assert.Skip("models/en-ru is not exported (run tools/model-export/export-models.ps1).");
+            Assert.Skip("models/translation/en-ru is not exported (run tools/model-export/export-models.ps1).");
         }
 
         using var service = new TranslationService([new MarianEngine()], ModelCatalog.Scan(root));
@@ -95,7 +95,7 @@ public class MarianEngineTests
         var dir = Path.Combine(ModelsRoot(), "en-ru");
         if (!File.Exists(Path.Combine(dir, "encoder_model_int8.onnx")) || !File.Exists(Path.Combine(dir, "encoder_model.onnx")))
         {
-            Assert.Skip("models/en-ru needs both fp32 and int8 files.");
+            Assert.Skip("models/translation/en-ru needs both fp32 and int8 files.");
         }
 
         Assert.Equal(MarianTranslator.Int8, MarianTranslator.PickVariant(dir, TranslationQuality.Fast));
@@ -140,14 +140,14 @@ public class MarianEngineTests
         }
     }
 
-    /// <summary>The repository's models/ folder, found by walking up to Instanslator.slnx.</summary>
+    /// <summary>The repository's models/translation folder, found by walking up to Instanslator.slnx.</summary>
     private static string ModelsRoot()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
             if (File.Exists(Path.Combine(dir.FullName, "Instanslator.slnx")))
             {
-                return Path.Combine(dir.FullName, "models");
+                return Path.Combine(dir.FullName, "models", "translation");
             }
         }
 
