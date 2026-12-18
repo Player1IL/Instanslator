@@ -5,9 +5,11 @@ Writes into OUT_DIR:
   encoder_model_int8.onnx, decoder_model_merged_int8.onnx dynamic int8 weights
   source.spm, target.spm, vocab.json, config.json, ...    tokenizer + config
   manifest.json                                           model id and language pair
-  reference.json                                          Hugging Face token ids and greedy
-                                                          translations, for the C# spike to compare
-                                                          (only with --samples)
+  reference.json                                          Hugging Face token ids plus greedy and
+                                                          beam-search translations, for the C# side
+                                                          to compare (only with --samples)
+
+--reference-only rewrites just reference.json in an existing export.
 """
 
 import argparse
@@ -87,22 +89,29 @@ def write_reference(model_id: str, out: Path, samples: list[str]) -> None:
     tokenizer = MarianTokenizer.from_pretrained(model_id)
     model = MarianMTModel.from_pretrained(model_id).eval()
 
+    # Both decodings: greedy (num_beams=1) and the model's own generation settings (beam search,
+    # num_beams=4 for Opus-MT), which is what the app uses.
+    num_beams = model.generation_config.num_beams or 1
     results = []
     for source in samples:
         batch = tokenizer([source], return_tensors="pt")
         with torch.no_grad():
-            generated = model.generate(**batch, num_beams=1, do_sample=False, max_new_tokens=256)
+            greedy = model.generate(**batch, num_beams=1, do_sample=False, max_new_tokens=256)
+            beam = model.generate(**batch, do_sample=False, max_new_tokens=256)
         results.append(
             {
                 "source": source,
                 "input_ids": batch["input_ids"][0].tolist(),
-                "greedy": tokenizer.decode(generated[0], skip_special_tokens=True),
+                "greedy": tokenizer.decode(greedy[0], skip_special_tokens=True),
+                "beam": tokenizer.decode(beam[0], skip_special_tokens=True),
             }
         )
-        print(f"  {source}\n  -> {results[-1]['greedy']}")
+        print(f"  {source}\n  greedy -> {results[-1]['greedy']}\n  beam   -> {results[-1]['beam']}")
 
     (out / "reference.json").write_text(
-        json.dumps({"model_id": model_id, "decoding": "greedy", "samples": results}, ensure_ascii=False, indent=2),
+        json.dumps(
+            {"model_id": model_id, "num_beams": num_beams, "samples": results}, ensure_ascii=False, indent=2
+        ),
         encoding="utf-8",
     )
 
@@ -119,10 +128,22 @@ def main() -> None:
         help="Text file with one sample sentence per line; without it no reference.json is written",
     )
     parser.add_argument("--no-quantize", action="store_true")
+    parser.add_argument(
+        "--reference-only",
+        action="store_true",
+        help="Only rewrite reference.json in an existing export (needs --samples)",
+    )
     args = parser.parse_args()
 
     if args.samples and not args.samples.exists():
         sys.exit(f"Samples file not found: {args.samples}")
+
+    if args.reference_only:
+        if not args.samples:
+            sys.exit("--reference-only needs --samples")
+        print(f"== Writing reference translations for {args.model_id}")
+        write_reference(args.model_id, args.out_dir, read_samples(args.samples))
+        return
 
     print(f"== Checking {args.model_id}")
     check_supported(args.model_id)

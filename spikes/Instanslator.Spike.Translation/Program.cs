@@ -29,7 +29,7 @@ if (!CliOptions.TryParse(args, out var options, out var error))
 }
 
 // Every engine the app supports is registered here; new engines are one more entry.
-ITranslationEngine[] engines = [new MarianEngine()];
+ITranslationEngine[] engines = [new MarianEngine(new MarianEngineOptions { NumBeams = options.Beams })];
 
 var catalog = ModelCatalog.Scan(options.ModelsRoot);
 using var service = new TranslationService(engines, catalog, new TranslationServiceOptions { Quality = options.Quality });
@@ -62,7 +62,7 @@ catch (TranslatorNotFoundException ex)
     return 2;
 }
 
-var variant = translator is MarianTranslator m ? $", {m.Variant}" : "";
+var variant = translator is MarianTranslator m ? $", {m.Variant}, {(m.NumBeams == 1 ? "greedy" : $"{m.NumBeams} beams")}" : "";
 Console.WriteLine($"Loaded {translator.Model.ModelId} ({pair}, {translator.Model.EngineId}{variant}) in {loadTimer.ElapsedMilliseconds} ms");
 Console.WriteLine();
 
@@ -118,8 +118,9 @@ static void PrintResponse(string source, TranslationResponse response)
 }
 
 // Compares the Marian engine with reference.json (written by export_marian.py with PyTorch +
-// Hugging Face): token ids must match exactly (that proves the tokenizer), and the greedy
-// translation should match too (exactly for fp32; int8 may differ by a word here and there).
+// Hugging Face): token ids must match exactly (that proves the tokenizer), and the translation
+// should match the reference for the same decoding (greedy or beam search) — exactly for fp32;
+// int8 may differ by a word here and there.
 // The reference translates each sample whole, so this calls the translator directly; samples the
 // pipeline splits into several sentences also show the pipeline's result.
 static async Task<int> RunReferenceCheck(TranslationService service, MarianTranslator translator, StringBuilder report)
@@ -137,15 +138,21 @@ static async Task<int> RunReferenceCheck(TranslationService service, MarianTrans
 
     int idsMatched = 0, textMatched = 0, totalOutTokens = 0;
     double totalMs = 0;
+    bool beam = translator.NumBeams > 1;
+    string decoding = beam ? "beam" : "greedy";
+    if (beam && samples.Any(s => !s.TryGetProperty("beam", out _)))
+    {
+        return Fail("reference.json has no beam-search output; re-run export_marian.py --reference-only, or pass --beams 1.");
+    }
 
-    report.AppendLine("| Source | Instanslator | PyTorch greedy | Tokens | Text | ms |");
+    report.AppendLine($"| Source | Instanslator | PyTorch {decoding} | Tokens | Text | ms |");
     report.AppendLine("|---|---|---|---|---|---|");
 
     foreach (var sample in samples)
     {
         var source = sample.GetProperty("source").GetString()!;
         var expectedIds = sample.GetProperty("input_ids").EnumerateArray().Select(e => e.GetInt64()).ToArray();
-        var expectedText = sample.GetProperty("greedy").GetString()!;
+        var expectedText = sample.GetProperty(decoding).GetString()!;
 
         var result = translator.Translate(normalizer.Normalize(source));
         bool idsOk = result.InputIds.SequenceEqual(expectedIds);
@@ -165,7 +172,7 @@ static async Task<int> RunReferenceCheck(TranslationService service, MarianTrans
 
         if (!textOk)
         {
-            Console.WriteLine($"  ≠ PyTorch greedy: {expectedText}");
+            Console.WriteLine($"  ≠ PyTorch {decoding}: {expectedText}");
         }
 
         var piped = await service.TranslateAsync(source, pair);
@@ -185,7 +192,7 @@ static async Task<int> RunReferenceCheck(TranslationService service, MarianTrans
 
     var summary =
         $"Tokenizer: {idsMatched}/{samples.Count} identical to Hugging Face. " +
-        $"Translation: {textMatched}/{samples.Count} identical to PyTorch greedy. " +
+        $"Translation: {textMatched}/{samples.Count} identical to PyTorch {decoding}. " +
         $"Average {totalMs / samples.Count:F0} ms per sample, {totalOutTokens / (totalMs / 1000):F0} output tokens/s.";
     Console.WriteLine(summary);
     report.AppendLine().AppendLine(summary);
@@ -198,6 +205,7 @@ internal sealed class CliOptions
     public string ModelsRoot { get; private set; } = "models/translation";
     public LanguagePair? Pair { get; private set; }
     public TranslationQuality Quality { get; private set; } = TranslationQuality.Fast;
+    public int? Beams { get; private set; }
     public List<string> Texts { get; } = [];
     public bool List { get; private set; }
     public bool Check { get; private set; }
@@ -219,6 +227,7 @@ internal sealed class CliOptions
                     case "--pair": options.Pair = LanguagePair.Parse(Next()); break;
                     case "--quality": options.Quality = Enum.Parse<TranslationQuality>(Next(), ignoreCase: true); break;
                     case "--text": options.Texts.Add(Next()); break;
+                    case "--beams": options.Beams = int.Parse(Next(), System.Globalization.CultureInfo.InvariantCulture); break;
                     case "--list": options.List = true; break;
                     case "--check": options.Check = true; break;
                     case "--interactive": options.Interactive = true; break;
@@ -249,6 +258,7 @@ internal sealed class CliOptions
           --pair <src-tgt>     Language pair, e.g. en-ru or he-en
           --models <dir>       Translation models folder (default: models/translation)
           --quality <q>        fast (int8) or accurate (fp32); default fast
+          --beams <n>          Beam search width; 1 is greedy (default: the model's own, 4 for Opus-MT)
           --text <text>        Translate this text (repeatable)
           --check              Compare against the model's reference.json (default when no --text)
           --interactive        Read lines from the console and translate them

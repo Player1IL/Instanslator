@@ -38,10 +38,10 @@ public class MarianEngineTests
 
     [Theory]
     [MemberData(nameof(ExportedModels))]
-    public void Fp32_matches_hugging_face_exactly(string folder)
+    public void Fp32_greedy_matches_hugging_face_exactly(string folder)
     {
         var (model, samples) = LoadOrSkip(folder);
-        using var translator = MarianTranslator.Load(model, MarianTranslator.Fp32);
+        using var translator = MarianTranslator.Load(model, MarianTranslator.Fp32, numBeams: 1);
         var normalizer = TextNormalizers.For(model.Pair.Source);
 
         foreach (var sample in samples)
@@ -50,6 +50,50 @@ public class MarianEngineTests
             Assert.Equal(sample.InputIds, result.InputIds);
             Assert.Equal(sample.Greedy, result.Text);
         }
+    }
+
+    [Theory]
+    [MemberData(nameof(ExportedModels))]
+    public void Fp32_beam_search_matches_hugging_face_exactly(string folder)
+    {
+        var (model, samples) = LoadOrSkip(folder);
+        if (samples.All(s => s.Beam is null))
+        {
+            Assert.Skip($"{folder}/reference.json has no beam-search output (re-run export_marian.py --reference-only).");
+        }
+
+        using var translator = MarianTranslator.Load(model, MarianTranslator.Fp32);
+        Assert.True(translator.NumBeams > 1, "Opus-MT models ask for beam search in generation_config.json.");
+        var normalizer = TextNormalizers.For(model.Pair.Source);
+
+        var mismatches = samples
+            .Where(s => s.Beam is not null)
+            .Select(s => (s.Beam, Actual: translator.Translate(normalizer.Normalize(s.Source), cancellationToken: TestContext.Current.CancellationToken).Text))
+            .Where(x => x.Beam != x.Actual)
+            .Select(x => $"expected: {x.Beam}\nactual:   {x.Actual}")
+            .ToList();
+        Assert.True(mismatches.Count == 0, string.Join("\n\n", mismatches));
+    }
+
+    [Fact]
+    public void Beam_search_finds_the_medical_term_greedy_misses()
+    {
+        var dir = Path.Combine(ModelsRoot(), "he-en");
+        if (!File.Exists(Path.Combine(dir, ModelManifest.FileName)))
+        {
+            Assert.Skip("models/translation/he-en is not exported.");
+        }
+
+        var manifest = ModelManifest.Load(dir);
+        using var translator = MarianTranslator.Load(new TranslationModel(manifest.Engine, manifest.ModelId, manifest.Pair, dir), MarianTranslator.PickVariant(dir, TranslationQuality.Fast));
+        const string source = "הוראות שימוש לביצוע בדיקת דם סמוי בצואה";
+
+        var greedy = translator.Translate(source, cancellationToken: TestContext.Current.CancellationToken, numBeams: 1);
+        var beam = translator.Translate(source, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Contains("latent", greedy.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("occult", beam.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(4, beam.Beams);
     }
 
     [Theory]
@@ -118,7 +162,8 @@ public class MarianEngineTests
             .Select(s => new ReferenceSample(
                 s.GetProperty("source").GetString()!,
                 [.. s.GetProperty("input_ids").EnumerateArray().Select(e => e.GetInt64())],
-                s.GetProperty("greedy").GetString()!))
+                s.GetProperty("greedy").GetString()!,
+                s.TryGetProperty("beam", out var beam) ? beam.GetString() : null))
             .ToList();
         return (model, samples);
     }
@@ -154,5 +199,5 @@ public class MarianEngineTests
         throw new InvalidOperationException("Could not find the repository root (Instanslator.slnx).");
     }
 
-    private sealed record ReferenceSample(string Source, long[] InputIds, string Greedy);
+    private sealed record ReferenceSample(string Source, long[] InputIds, string Greedy, string? Beam);
 }

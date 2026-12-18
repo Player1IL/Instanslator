@@ -6,6 +6,8 @@
   <ItemGroup>
     <PackageVersion Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
     <PackageVersion Include="Microsoft.ML.Tokenizers" Version="3.0.0" />
+    <!-- Vectorized math for beam-search scoring; the version ONNX Runtime already brings in. -->
+    <PackageVersion Include="System.Numerics.Tensors" Version="9.0.0" />
     <PackageVersion Include="TesseractOCR" Version="5.5.8" />
     <PackageVersion Include="xunit.v3" Version="4.0.4" />
   </ItemGroup>
