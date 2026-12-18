@@ -1,0 +1,89 @@
+<Window x:Class="Instanslator.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Instanslator" Width="640" Height="560" MinWidth="460" MinHeight="300"
+        Background="#FAFAFA" FontFamily="Segoe UI" FontSize="14"
+        WindowStartupLocation="CenterScreen">
+  <Window.Resources>
+    <!-- A text panel that copies its text when clicked. -->
+    <Style x:Key="CopyPanel" TargetType="Border">
+      <Setter Property="Background" Value="White" />
+      <Setter Property="BorderBrush" Value="#DADADA" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="14,10,14,12" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="ToolTip" Value="Click to copy" />
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True">
+          <Setter Property="Background" Value="#F3F8FF" />
+          <Setter Property="BorderBrush" Value="#3B9CFF" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="PanelTitle" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="#666" />
+    </Style>
+    <Style x:Key="CopiedLabel" TargetType="TextBlock">
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="Foreground" Value="#2E8540" />
+      <Setter Property="Visibility" Value="Hidden" />
+      <Setter Property="Text" Value="Copied ✓" />
+    </Style>
+  </Window.Resources>
+
+  <DockPanel>
+    <!-- Toolbar -->
+    <Border DockPanel.Dock="Top" Background="White" BorderBrush="#E0E0E0" BorderThickness="0,0,0,1" Padding="12,10">
+      <StackPanel Orientation="Horizontal">
+        <Button x:Name="SnipButton" Content="Snip" FontWeight="SemiBold" Padding="18,6" MinWidth="80"
+                Click="OnSnipClick" ToolTip="Snip a region of the screen (Ctrl+Alt+T)" />
+        <ComboBox x:Name="SourceBox" Margin="14,0,0,0" MinWidth="130" VerticalContentAlignment="Center"
+                  DisplayMemberPath="Name" SelectionChanged="OnSourceChanged" ToolTip="Language of the text on screen" />
+        <Button x:Name="SwapButton" Content="⇄" Margin="6,0" Width="36" FontSize="16" Padding="0,2,0,4"
+                Click="OnSwapClick" ToolTipService.ShowOnDisabled="True" />
+        <ComboBox x:Name="TargetBox" MinWidth="130" VerticalContentAlignment="Center"
+                  DisplayMemberPath="Name" SelectionChanged="OnTargetChanged" ToolTip="Language to translate into" />
+      </StackPanel>
+    </Border>
+
+    <!-- Status -->
+    <Border DockPanel.Dock="Bottom" Background="White" BorderBrush="#E0E0E0" BorderThickness="0,1,0,0" Padding="12,6">
+      <TextBlock x:Name="StatusText" Foreground="#555" FontSize="12" TextTrimming="CharacterEllipsis" />
+    </Border>
+
+    <!-- Results -->
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12">
+      <StackPanel>
+        <TextBlock x:Name="EmptyHint" Foreground="#777" TextWrapping="Wrap" Margin="4,8">
+          Press <Run FontWeight="SemiBold">Snip</Run> (or Ctrl+Alt+T), then drag a rectangle around text on screen.
+          The text is read and translated on this computer.
+        </TextBlock>
+
+        <StackPanel x:Name="Results" Visibility="Collapsed">
+          <Border x:Name="SourcePanel" Style="{StaticResource CopyPanel}" MouseLeftButtonUp="OnPanelClick">
+            <StackPanel>
+              <DockPanel Margin="0,0,0,6">
+                <TextBlock x:Name="SourceCopied" DockPanel.Dock="Right" Style="{StaticResource CopiedLabel}" />
+                <TextBlock x:Name="SourceTitle" Style="{StaticResource PanelTitle}" />
+              </DockPanel>
+              <TextBlock x:Name="SourceText" TextWrapping="Wrap" Foreground="#333" FontSize="15" />
+            </StackPanel>
+          </Border>
+
+          <Border x:Name="TargetPanel" Style="{StaticResource CopyPanel}" MouseLeftButtonUp="OnPanelClick" Margin="0,10,0,0">
+            <StackPanel>
+              <DockPanel Margin="0,0,0,6">
+                <TextBlock x:Name="TargetCopied" DockPanel.Dock="Right" Style="{StaticResource CopiedLabel}" />
+                <TextBlock x:Name="TargetTitle" Style="{StaticResource PanelTitle}" />
+              </DockPanel>
+              <TextBlock x:Name="TargetText" TextWrapping="Wrap" Foreground="#111" FontSize="16" />
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+  </DockPanel>
+</Window>

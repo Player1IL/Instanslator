@@ -4,6 +4,7 @@
     <Project Path="spikes/Instanslator.Spike.Translation/Instanslator.Spike.Translation.csproj" />
   </Folder>
   <Folder Name="/src/">
+    <Project Path="src/Instanslator.App/Instanslator.App.csproj" />
     <Project Path="src/Instanslator.Core/Instanslator.Core.csproj" />
     <Project Path="src/Instanslator.Ocr.Tesseract/Instanslator.Ocr.Tesseract.csproj" />
     <Project Path="src/Instanslator.Ocr.Windows/Instanslator.Ocr.Windows.csproj" />

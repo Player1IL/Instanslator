@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The desktop app: hotkey → snip a screen region → OCR → translation → results. -->
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>Instanslator</AssemblyName>
+    <RootNamespace>Instanslator.App</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Instanslator.Core\Instanslator.Core.csproj" />
+    <ProjectReference Include="..\Instanslator.Windows\Instanslator.Windows.csproj" />
+    <ProjectReference Include="..\Instanslator.Ocr.Windows\Instanslator.Ocr.Windows.csproj" />
+    <ProjectReference Include="..\Instanslator.Ocr.Tesseract\Instanslator.Ocr.Tesseract.csproj" />
+    <ProjectReference Include="..\Instanslator.Translation.Marian\Instanslator.Translation.Marian.csproj" />
+  </ItemGroup>
+
+</Project>
