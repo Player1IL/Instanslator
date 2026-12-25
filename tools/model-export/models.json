@@ -6,7 +6,8 @@
   },
   {
     "pair": "en-ru",
-    "model": "Helsinki-NLP/opus-mt-en-ru"
+    "model": "Helsinki-NLP/opus-mt-tc-big-en-zle",
+    "target_token": ">>rus<<"
   },
   {
     "pair": "he-en",

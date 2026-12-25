@@ -6,6 +6,7 @@ public class TranslationServiceTests
 {
     private static readonly LanguagePair EnRu = new("en", "ru");
     private static readonly LanguagePair HeEn = new("he", "en");
+    private static readonly LanguagePair HeRu = new("he", "ru");
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -18,7 +19,49 @@ public class TranslationServiceTests
         var response = await service.TranslateAsync("שלום", HeEn, Ct);
 
         Assert.Equal(HeEn, response.Model.Pair);
-        Assert.Equal([EnRu, HeEn], service.AvailablePairs);
+        Assert.Equal([EnRu, HeEn, HeRu], service.AvailablePairs);
+    }
+
+    [Fact]
+    public async Task Pairs_without_a_model_go_through_english()
+    {
+        var engine = new FakeEngine("fake-a");
+        using var service = Service([engine], Model("fake-a", HeEn), Model("fake-a", EnRu));
+
+        var response = await service.TranslateAsync("שלום. מה נשמע?", HeRu, Ct);
+
+        Assert.Equal(HeRu, response.Model.Pair);
+        Assert.Equal("pivot", response.Model.EngineId);
+        Assert.Equal("fake-a/he-en + fake-a/en-ru", response.Model.ModelId);
+        var (first, second) = (engine.Loaded.Single(t => t.Model.Pair == HeEn), engine.Loaded.Single(t => t.Model.Pair == EnRu));
+        Assert.Equal(["שלום.", "מה נשמע?"], first.Requests.Single().Segments);
+        Assert.Equal(["[fake-a/Fast] שלום.", "[fake-a/Fast] מה נשמע?"], second.Requests.Single().Segments);
+        Assert.Equal(["שלום.", "מה נשמע?"], response.Segments.Select(s => s.Source));
+        Assert.Equal("[fake-a/Fast] [fake-a/Fast] שלום. [fake-a/Fast] [fake-a/Fast] מה נשמע?", response.Text);
+    }
+
+    [Fact]
+    public async Task A_direct_model_beats_going_through_english()
+    {
+        using var service = Service(
+            [new FakeEngine("fake-a"), new FakeEngine("fake-b")],
+            Model("fake-a", HeEn),
+            Model("fake-a", EnRu),
+            Model("fake-b", HeRu));
+
+        var response = await service.TranslateAsync("שלום", HeRu, Ct);
+
+        Assert.Equal("fake-b", response.Model.EngineId);
+        Assert.Equal([EnRu, HeEn, HeRu], service.AvailablePairs);
+    }
+
+    [Fact]
+    public void Going_through_english_needs_both_halves()
+    {
+        using var service = Service([new FakeEngine("fake-a")], Model("fake-a", HeEn), Model("fake-a", new LanguagePair("ru", "en")));
+
+        Assert.Equal([HeEn, new LanguagePair("ru", "en")], service.AvailablePairs);
+        Assert.Throws<TranslatorNotFoundException>(() => service.GetTranslator(HeRu));
     }
 
     [Fact]

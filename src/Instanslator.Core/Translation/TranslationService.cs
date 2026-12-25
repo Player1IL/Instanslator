@@ -23,9 +23,14 @@ public sealed class TranslatorNotFoundException(LanguagePair pair, IReadOnlyList
 /// The one entry point the app uses for translation. It knows every registered engine and
 /// installed model, picks one for the requested pair, loads it once and keeps it, and runs the
 /// engine-independent steps around it: text normalization and sentence splitting.
+/// A pair without a direct model is translated through <see cref="PivotLanguage"/> when models
+/// for both halves are installed.
 /// </summary>
 public sealed class TranslationService : IDisposable
 {
+    /// <summary>The language pairs without a direct model are translated through.</summary>
+    public const string PivotLanguage = "en";
+
     private readonly List<ITranslationEngine> _engines;
     private readonly TranslationServiceOptions _options;
     private readonly SentenceSplitter _splitter = new();
@@ -63,6 +68,14 @@ public sealed class TranslationService : IDisposable
         models.AddRange(_engines.SelectMany(e => e.GetBuiltInModels()));
         Models = models;
         Problems = problems;
+
+        var direct = models.Select(m => m.Pair).ToHashSet();
+        var pivoted =
+            from toEnglish in direct.Where(p => p.Target == PivotLanguage)
+            from fromEnglish in direct.Where(p => p.Source == PivotLanguage)
+            where toEnglish.Source != fromEnglish.Target
+            select new LanguagePair(toEnglish.Source, fromEnglish.Target);
+        AvailablePairs = [.. direct.Union(pivoted).OrderBy(p => p.ToString(), StringComparer.Ordinal)];
     }
 
     public IReadOnlyList<TranslationModel> Models { get; }
@@ -70,8 +83,8 @@ public sealed class TranslationService : IDisposable
     /// <summary>Models that could not be used, and why.</summary>
     public IReadOnlyList<string> Problems { get; }
 
-    public IReadOnlyList<LanguagePair> AvailablePairs =>
-        [.. Models.Select(m => m.Pair).Distinct().OrderBy(p => p.ToString(), StringComparer.Ordinal)];
+    /// <summary>Pairs with a direct model, plus those that can go through <see cref="PivotLanguage"/>.</summary>
+    public IReadOnlyList<LanguagePair> AvailablePairs { get; }
 
     /// <summary>
     /// Returns the translator for a pair, loading it on first use (which can take seconds).
@@ -79,7 +92,16 @@ public sealed class TranslationService : IDisposable
     /// </summary>
     public ITranslator GetTranslator(LanguagePair pair, TranslationQuality? quality = null)
     {
-        var model = ChooseModel(pair) ?? throw new TranslatorNotFoundException(pair, AvailablePairs);
+        var model = ChooseModel(pair);
+        if (model is null)
+        {
+            return AvailablePairs.Contains(pair)
+                ? new PivotTranslator(
+                    GetTranslator(new LanguagePair(pair.Source, PivotLanguage), quality),
+                    GetTranslator(new LanguagePair(PivotLanguage, pair.Target), quality))
+                : throw new TranslatorNotFoundException(pair, AvailablePairs);
+        }
+
         var key = (model, quality ?? _options.Quality);
 
         lock (_lock)

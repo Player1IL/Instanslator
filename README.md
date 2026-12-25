@@ -70,6 +70,10 @@ ModelCatalog: models/translation/<folder>/manifest.json → { engine, model_id, 
   Opus-MT), exactly as Hugging Face does. It finds better wording than greedy decoding ("fecal
   occult blood test" instead of "latent blood test in the stool") for about 1.7–2.5× the decoding
   time. `MarianEngineOptions.NumBeams` overrides it; 1 is greedy.
+- A pair with no direct model goes through English when both halves are installed (he-ru =
+  he-en + en-ru), sentence by sentence (`PivotTranslator`). Such pairs appear in `AvailablePairs`
+  like any other; a direct model always wins. Pivoting loads two models and roughly doubles the
+  time, and mistakes in the English step carry into the result, so use the biggest models for both halves.
 
 ### OCR
 
