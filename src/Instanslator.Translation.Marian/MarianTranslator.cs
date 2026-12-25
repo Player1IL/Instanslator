@@ -450,8 +450,7 @@ public sealed class MarianTranslator : ITranslator
                 }
 
                 // ── Finished hypotheses: ended continuations ranked within the first `beams`.
-                bool full = finished.Count >= beams && gen.EarlyStopping == EarlyStopping.WhenFull;
-                if (improvementPossible && !full)
+                if (improvementPossible)
                 {
                     for (int k = 0; k < Math.Min(beams, topCount); k++)
                     {
@@ -482,7 +481,7 @@ public sealed class MarianTranslator : ITranslator
                     .Take(beams)
                     .ToList();
 
-                if (allDone || next.Count == 0)
+                if (allDone)
                 {
                     break;
                 }
@@ -510,12 +509,11 @@ public sealed class MarianTranslator : ITranslator
                 // ── Stop when no running beam can beat the finished ones.
                 if (finished.Count >= beams)
                 {
-                    double length = gen.EarlyStopping == EarlyStopping.Never && gen.LengthPenalty > 0 ? maxLength - 1 : curLen;
-                    float bestPossible = running[0].Score / (float)Math.Pow(length, gen.LengthPenalty);
+                    float bestPossible = running[0].Score / (float)Math.Pow(curLen, gen.LengthPenalty);
                     improvementPossible &= bestPossible > finished[^1].Score;
                 }
 
-                if (!improvementPossible || (finished.Count >= beams && gen.EarlyStopping == EarlyStopping.WhenFull))
+                if (!improvementPossible)
                 {
                     break;
                 }

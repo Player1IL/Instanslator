@@ -97,6 +97,26 @@ public class MarianEngineTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void Output_stops_at_the_token_limit(int beams)
+    {
+        var dir = Path.Combine(ModelsRoot(), "he-en");
+        if (!File.Exists(Path.Combine(dir, ModelManifest.FileName)))
+        {
+            Assert.Skip("models/translation/he-en is not exported.");
+        }
+
+        var manifest = ModelManifest.Load(dir);
+        using var translator = MarianTranslator.Load(new TranslationModel(manifest.Engine, manifest.ModelId, manifest.Pair, dir), MarianTranslator.PickVariant(dir, TranslationQuality.Fast));
+
+        var result = translator.Translate("הוראות שימוש לביצוע בדיקת דם סמוי בצואה", maxNewTokens: 3, cancellationToken: TestContext.Current.CancellationToken, numBeams: beams);
+
+        Assert.InRange(result.OutputTokens, 1, 3);
+        Assert.False(string.IsNullOrWhiteSpace(result.Text));
+    }
+
+    [Theory]
     [MemberData(nameof(ExportedModels))]
     public void Int8_tokenizes_identically_and_translates(string folder)
     {
