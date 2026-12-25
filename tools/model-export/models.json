@@ -1,5 +1,10 @@
 [
   {
+    "pair": "en-ar",
+    "model": "Helsinki-NLP/opus-mt-tc-big-en-ar",
+    "target_token": ">>ara<<"
+  },
+  {
     "pair": "en-ru",
     "model": "Helsinki-NLP/opus-mt-en-ru"
   },

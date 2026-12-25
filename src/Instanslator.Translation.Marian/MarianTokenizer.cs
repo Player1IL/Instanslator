@@ -8,6 +8,8 @@ namespace Instanslator.Translation.Marian;
 /// Reproduces Hugging Face's MarianTokenizer: the source text is split into pieces with
 /// source.spm, the pieces are mapped to model ids through vocab.json, and &lt;/s&gt; is appended.
 /// Decoding maps ids back to pieces and turns the SentencePiece space marker into spaces.
+/// Models covering several target languages get their target tag (manifest.json "target_token",
+/// e.g. &gt;&gt;ara&lt;&lt;) as the first id, as Hugging Face does for "&gt;&gt;ara&lt;&lt; text".
 /// </summary>
 public sealed class MarianTokenizer
 {
@@ -17,6 +19,7 @@ public sealed class MarianTokenizer
     private readonly Dictionary<string, int> _sourceVocab;
     private readonly string[] _targetPieces;
     private readonly HashSet<int> _specialIds;
+    private readonly int? _targetTokenId;
 
     private MarianTokenizer(
         SentencePieceTokenizer sourceModel,
@@ -24,8 +27,10 @@ public sealed class MarianTokenizer
         string[] targetPieces,
         int unkId,
         int eosId,
-        int padId)
+        int padId,
+        int? targetTokenId)
     {
+        _targetTokenId = targetTokenId;
         _sourceModel = sourceModel;
         _sourceVocab = sourceVocab;
         _targetPieces = targetPieces;
@@ -59,13 +64,15 @@ public sealed class MarianTokenizer
             targetPieces[id] = piece;
         }
 
+        var targetToken = ReadTargetToken(modelDir);
         return new MarianTokenizer(
             sourceModel,
             sourceVocab,
             targetPieces,
             unkId: RequireId(sourceVocab, "<unk>"),
             eosId: RequireId(sourceVocab, "</s>"),
-            padId: RequireId(sourceVocab, "<pad>"));
+            padId: RequireId(sourceVocab, "<pad>"),
+            targetTokenId: targetToken is null ? null : RequireId(sourceVocab, targetToken));
     }
 
     /// <summary>SentencePiece pieces for the text, before mapping to ids (for debugging).</summary>
@@ -75,10 +82,16 @@ public sealed class MarianTokenizer
     public long[] Encode(string text)
     {
         var pieces = _sourceModel.EncodeToTokens(text, out _);
-        var ids = new long[pieces.Count + 1];
+        int offset = _targetTokenId is null ? 0 : 1;
+        var ids = new long[offset + pieces.Count + 1];
+        if (_targetTokenId is { } tag)
+        {
+            ids[0] = tag;
+        }
+
         for (int i = 0; i < pieces.Count; i++)
         {
-            ids[i] = _sourceVocab.TryGetValue(pieces[i].Value, out var id) ? id : UnkId;
+            ids[offset + i] = _sourceVocab.TryGetValue(pieces[i].Value, out var id) ? id : UnkId;
         }
 
         ids[^1] = EosId;
@@ -104,6 +117,20 @@ public sealed class MarianTokenizer
     private static Dictionary<string, int> ReadVocab(string path) =>
         JsonSerializer.Deserialize<Dictionary<string, int>>(File.ReadAllText(path))
         ?? throw new InvalidDataException($"Could not read vocabulary '{path}'.");
+
+    private static string? ReadTargetToken(string modelDir)
+    {
+        var path = Path.Combine(modelDir, "manifest.json");
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        using var doc = JsonDocument.Parse(File.ReadAllText(path));
+        return doc.RootElement.TryGetProperty("target_token", out var token) && token.ValueKind == JsonValueKind.String
+            ? token.GetString()
+            : null;
+    }
 
     private static int RequireId(Dictionary<string, int> vocab, string token) =>
         vocab.TryGetValue(token, out var id)

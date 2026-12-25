@@ -120,7 +120,9 @@ Supported pairs and their Hugging Face models are listed in `tools/model-export/
 ```
 
 A new pair is looked up as `Helsinki-NLP/opus-mt-tc-big-<src>-<tgt>`, then `Helsinki-NLP/opus-mt-<src>-<tgt>`.
-Models that cover several target languages (they need a `>>xxx<<` tag) are rejected for now.
+Models that cover several target languages need a `>>xxx<<` tag: pass it with `-TargetToken '>>ara<<'`
+(the export lists the valid tags if it is missing or wrong). It is stored in `models.json` and `manifest.json`,
+and the tokenizer puts it in front of every input.
 
 The first run creates `tools/.venv`; downloads are cached in `tools/.cache`. Each pair gets the ONNX
 files (fp32 and int8), tokenizer files and `manifest.json` in `models/translation/<pair>/`. If
@@ -137,6 +139,20 @@ translations), which the spike's check and the Marian tests use automatically.
 
 Windows OCR needs no download for languages whose Windows language pack includes OCR
 (Settings → Time & language → Language & region).
+
+### Publishing packs
+
+The app downloads packs from the Hugging Face repo `Player1IL/instanslator-packs`. To upload them:
+
+```powershell
+tools/.venv/Scripts/hf.exe auth login              # once, with a write token
+./tools/packs/publish-packs.ps1 -DryRun            # list the files and show the model card
+./tools/packs/publish-packs.ps1                    # every exported pair, the Tesseract data and the model card
+./tools/packs/publish-packs.ps1 -Pair he-en -SkipOcr
+```
+
+Only the int8 model, tokenizer, config and manifest files are uploaded. Each pack folder on the Hub is replaced
+as a whole. The model card credits each original model, as CC BY 4.0 requires.
 
 ### OCR fixtures
 

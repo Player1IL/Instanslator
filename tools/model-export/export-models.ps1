@@ -40,6 +40,10 @@ param(
     # Hugging Face model id to use instead of looking one up. Needs exactly one -Pair.
     [string]$Model,
 
+    # Target tag for models that cover several target languages, e.g. '>>ara<<'. Needs exactly
+    # one -Pair. The export fails with the list of valid tags when a model needs one.
+    [string]$TargetToken,
+
     # Re-export pairs that are already exported.
     [switch]$Force,
 
@@ -62,14 +66,16 @@ function Read-ModelList {
     return @(Get-Content $listPath -Raw | ConvertFrom-Json)
 }
 
-function Save-ModelEntry([string]$PairName, [string]$ModelId) {
+function Save-ModelEntry([string]$PairName, [string]$ModelId, [string]$Token) {
     $list = [System.Collections.Generic.List[object]]::new()
     foreach ($e in Read-ModelList) {
         if ($e.pair -ne $PairName) { $list.Add($e) }
     }
-    $list.Add([pscustomobject]@{ pair = $PairName; model = $ModelId })
+    $entry = [ordered]@{ pair = $PairName; model = $ModelId }
+    if ($Token) { $entry.target_token = $Token }
+    $list.Add([pscustomobject]$entry)
     ConvertTo-Json -InputObject @($list | Sort-Object pair) -Depth 3 | Set-Content $listPath -Encoding utf8
-    Write-Host "   models.json: $PairName = $ModelId"
+    Write-Host "   models.json: $PairName = $ModelId $Token"
 }
 
 # True if the model exists on Hugging Face; false if it does not. Network failures are errors.
@@ -94,8 +100,8 @@ function Find-OpusModel([string]$Source, [string]$Target) {
           "Pass -Model <huggingface-id> to use a specific one."
 }
 
-if ($Model -and @($Pair).Count -ne 1) {
-    throw '-Model needs exactly one -Pair.'
+if (($Model -or $TargetToken) -and @($Pair).Count -ne 1) {
+    throw '-Model and -TargetToken need exactly one -Pair.'
 }
 
 $list = Read-ModelList
@@ -114,6 +120,7 @@ $plan = foreach ($p in $requested) {
     $listed = $list | Where-Object pair -eq $name | Select-Object -First 1
 
     $modelId = if ($Model) { $Model } elseif ($listed) { $listed.model } else { Find-OpusModel $source $target }
+    $token = if ($TargetToken) { $TargetToken } elseif ($listed -and $listed.model -eq $modelId) { $listed.target_token } else { $null }
     $outDir = Join-Path $modelsRoot $name
     $samples = Join-Path $PSScriptRoot "samples/$source.txt"
 
@@ -122,9 +129,10 @@ $plan = foreach ($p in $requested) {
         Source     = $source
         Target     = $target
         Model      = $modelId
+        Token      = $token
         OutDir     = $outDir
         Samples    = (Test-Path $samples) ? $samples : $null
-        Save       = -not $listed -or $listed.model -ne $modelId
+        Save       = -not $listed -or $listed.model -ne $modelId -or $listed.target_token -ne $token
         Exported   = Test-Path (Join-Path $outDir 'manifest.json')
     }
 }
@@ -135,7 +143,7 @@ foreach ($job in $plan) {
     if ($job.Save) { $notes += 'new in models.json' }
     if (-not $job.Samples) { $notes += "no samples/$($job.Source).txt" }
     $suffix = if ($notes) { "  ($($notes -join '; '))" } else { '' }
-    Write-Host ("{0,-8} {1,-40} {2}{3}" -f $job.Pair, $job.Model, $status, $suffix)
+    Write-Host ("{0,-8} {1,-40} {2,-12} {3}{4}" -f $job.Pair, $job.Model, $job.Token, $status, $suffix)
 }
 
 $todo = @($plan | Where-Object { -not $_.Exported -or $Force })
@@ -166,6 +174,9 @@ foreach ($job in $todo) {
     }
 
     $exportArgs = @($job.Model, $job.OutDir, '--source', $job.Source, '--target', $job.Target)
+    if ($job.Token) {
+        $exportArgs += @('--target-token', $job.Token)
+    }
     if ($job.Samples) {
         $exportArgs += @('--samples', $job.Samples)
     }
@@ -176,6 +187,6 @@ foreach ($job in $todo) {
     & $python (Join-Path $PSScriptRoot 'export_marian.py') @exportArgs
 
     if ($job.Save) {
-        Save-ModelEntry $job.Pair $job.Model
+        Save-ModelEntry $job.Pair $job.Model $job.Token
     }
 }

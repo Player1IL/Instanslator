@@ -29,23 +29,26 @@ ENGINE_ID = "marian-onnx"
 UNMERGED_DECODERS = ("decoder_model", "decoder_with_past_model")
 
 
-def check_supported(model_id: str) -> None:
-    """Fail fast, before the slow export, on models Instanslator cannot run yet."""
+def check_supported(model_id: str, target_token: str | None) -> None:
+    """Fail fast, before the slow export, on models Instanslator cannot run."""
     from transformers import AutoConfig, MarianTokenizer
 
     model_type = AutoConfig.from_pretrained(model_id).model_type
     if model_type != "marian":
         sys.exit(f"{model_id} is a '{model_type}' model; this exporter only handles Marian (Opus-MT) models.")
 
-    # Models covering several target languages need a >>xxx<< tag in front of every input,
-    # which MarianEngine does not add yet.
+    # Models covering several target languages need a >>xxx<< tag in front of every input naming
+    # the language to produce. It is chosen explicitly (e.g. Chinese offers >>cmn_Hans<< and
+    # >>cmn_Hant<<), stored in manifest.json, and MarianTokenizer puts it first.
     codes = MarianTokenizer.from_pretrained(model_id).supported_language_codes
-    if codes:
+    if codes and target_token not in codes:
+        problem = "needs" if target_token is None else f"does not offer {target_token}; it needs"
         sys.exit(
-            f"{model_id} covers several target languages ({', '.join(codes[:6])}{', ...' if len(codes) > 6 else ''}) "
-            "and needs a target-language tag, which Instanslator does not support yet. "
-            "Choose a model for a single target language."
+            f"{model_id} covers several target languages and {problem} one of these target tags: "
+            f"{', '.join(codes)}. Pass it with --target-token (export-models.ps1 -TargetToken)."
         )
+    if target_token and not codes:
+        sys.exit(f"{model_id} translates into one language only; drop --target-token.")
 
 
 def export_onnx(model_id: str, out: Path) -> None:
@@ -82,7 +85,7 @@ def merge(out: Path, suffix: str) -> None:
         part.with_name(part.name + "_data").unlink(missing_ok=True)
 
 
-def write_reference(model_id: str, out: Path, samples: list[str]) -> None:
+def write_reference(model_id: str, out: Path, samples: list[str], target_token: str | None) -> None:
     import torch
     from transformers import MarianMTModel, MarianTokenizer
 
@@ -94,7 +97,8 @@ def write_reference(model_id: str, out: Path, samples: list[str]) -> None:
     num_beams = model.generation_config.num_beams or 1
     results = []
     for source in samples:
-        batch = tokenizer([source], return_tensors="pt")
+        # The tokenizer turns a leading >>xxx<< into its token id, like MarianTokenizer in C#.
+        batch = tokenizer([f"{target_token} {source}" if target_token else source], return_tensors="pt")
         with torch.no_grad():
             greedy = model.generate(**batch, num_beams=1, do_sample=False, max_new_tokens=256)
             beam = model.generate(**batch, do_sample=False, max_new_tokens=256)
@@ -120,8 +124,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("model_id", help="Hugging Face model id, e.g. Helsinki-NLP/opus-mt-en-ru")
     parser.add_argument("out_dir", type=Path)
-    parser.add_argument("--source", required=True, help="Source language code, e.g. en")
-    parser.add_argument("--target", required=True, help="Target language code, e.g. ru")
+    parser.add_argument("--source", help="Source language code, e.g. en (needed for a full export)")
+    parser.add_argument("--target", help="Target language code, e.g. ru (needed for a full export)")
+    parser.add_argument("--target-token", help="Target tag for multi-target models, e.g. >>ara<<")
     parser.add_argument(
         "--samples",
         type=Path,
@@ -141,12 +146,16 @@ def main() -> None:
     if args.reference_only:
         if not args.samples:
             sys.exit("--reference-only needs --samples")
+        manifest = json.loads((args.out_dir / "manifest.json").read_text(encoding="utf-8"))
         print(f"== Writing reference translations for {args.model_id}")
-        write_reference(args.model_id, args.out_dir, read_samples(args.samples))
+        write_reference(args.model_id, args.out_dir, read_samples(args.samples), manifest.get("target_token"))
         return
 
+    if not args.source or not args.target:
+        sys.exit("A full export needs --source and --target.")
+
     print(f"== Checking {args.model_id}")
-    check_supported(args.model_id)
+    check_supported(args.model_id, args.target_token)
 
     out: Path = args.out_dir
     out.mkdir(parents=True, exist_ok=True)
@@ -162,16 +171,14 @@ def main() -> None:
     print("== Merging decoders")
     merge(out, "")
 
-    (out / "manifest.json").write_text(
-        json.dumps(
-            {"engine": ENGINE_ID, "model_id": args.model_id, "source": args.source, "target": args.target}, indent=2
-        ),
-        encoding="utf-8",
-    )
+    manifest = {"engine": ENGINE_ID, "model_id": args.model_id, "source": args.source, "target": args.target}
+    if args.target_token:
+        manifest["target_token"] = args.target_token
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
     if args.samples:
         print("== Writing reference translations")
-        write_reference(args.model_id, out, read_samples(args.samples))
+        write_reference(args.model_id, out, read_samples(args.samples), args.target_token)
     else:
         print("== No samples: skipping reference.json")
     print(f"== Done: {out}")
