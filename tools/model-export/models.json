@@ -1,8 +1,58 @@
 [
   {
+    "pair": "ar-en",
+    "model": "Helsinki-NLP/opus-mt-tc-big-ar-en"
+  },
+  {
+    "pair": "de-en",
+    "model": "Helsinki-NLP/opus-mt-de-en"
+  },
+  {
+    "pair": "el-en",
+    "model": "Helsinki-NLP/opus-mt-tc-big-el-en"
+  },
+  {
     "pair": "en-ar",
     "model": "Helsinki-NLP/opus-mt-tc-big-en-ar",
     "target_token": ">>ara<<"
+  },
+  {
+    "pair": "en-de",
+    "model": "Helsinki-NLP/opus-mt-en-de"
+  },
+  {
+    "pair": "en-el",
+    "model": "Helsinki-NLP/opus-mt-tc-big-en-el"
+  },
+  {
+    "pair": "en-es",
+    "model": "Helsinki-NLP/opus-mt-tc-big-en-es"
+  },
+  {
+    "pair": "en-fr",
+    "model": "Helsinki-NLP/opus-mt-tc-big-en-fr"
+  },
+  {
+    "pair": "en-hi",
+    "model": "Helsinki-NLP/opus-mt-en-hi"
+  },
+  {
+    "pair": "en-it",
+    "model": "Helsinki-NLP/opus-mt-tc-big-en-it"
+  },
+  {
+    "pair": "en-nl",
+    "model": "Helsinki-NLP/opus-mt-en-nl"
+  },
+  {
+    "pair": "en-pl",
+    "model": "Helsinki-NLP/opus-mt-en-zlw",
+    "target_token": ">>pol<<"
+  },
+  {
+    "pair": "en-pt",
+    "model": "Helsinki-NLP/opus-mt-tc-big-en-pt",
+    "target_token": ">>por<<"
   },
   {
     "pair": "en-ru",
@@ -10,7 +60,69 @@
     "target_token": ">>rus<<"
   },
   {
+    "pair": "en-tr",
+    "model": "Helsinki-NLP/opus-mt-tc-big-en-tr"
+  },
+  {
+    "pair": "en-uk",
+    "model": "Helsinki-NLP/opus-mt-tc-big-en-zle",
+    "target_token": ">>ukr<<"
+  },
+  {
+    "pair": "en-zh",
+    "model": "Helsinki-NLP/opus-mt-en-zh",
+    "target_token": ">>cmn_Hans<<"
+  },
+  {
+    "pair": "es-en",
+    "model": "Helsinki-NLP/opus-mt-tc-big-cat_oci_spa-en"
+  },
+  {
+    "pair": "fr-en",
+    "model": "Helsinki-NLP/opus-mt-tc-big-fr-en"
+  },
+  {
     "pair": "he-en",
     "model": "Helsinki-NLP/opus-mt-tc-big-he-en"
+  },
+  {
+    "pair": "hi-en",
+    "model": "Helsinki-NLP/opus-mt-hi-en"
+  },
+  {
+    "pair": "it-en",
+    "model": "Helsinki-NLP/opus-mt-tc-big-it-en"
+  },
+  {
+    "pair": "ja-en",
+    "model": "Helsinki-NLP/opus-mt-ja-en"
+  },
+  {
+    "pair": "nl-en",
+    "model": "Helsinki-NLP/opus-mt-nl-en"
+  },
+  {
+    "pair": "pl-en",
+    "model": "Helsinki-NLP/opus-mt-tc-big-zlw-en"
+  },
+  {
+    "pair": "pt-en",
+    "model": "Helsinki-NLP/opus-mt-ROMANCE-en"
+  },
+  {
+    "pair": "ru-en",
+    "model": "Helsinki-NLP/opus-mt-tc-big-zle-en"
+  },
+  {
+    "pair": "tr-en",
+    "model": "Helsinki-NLP/opus-mt-tc-big-tr-en"
+  },
+  {
+    "pair": "uk-en",
+    "model": "Helsinki-NLP/opus-mt-tc-big-zle-en"
+  },
+  {
+    "pair": "zh-en",
+    "model": "Helsinki-NLP/opus-mt-zh-en"
   }
 ]
