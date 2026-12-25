@@ -2,4 +2,8 @@
 
   <!-- Engine-agnostic core: no package references, no Windows APIs. -->
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Instanslator.Core.Tests" />
+  </ItemGroup>
+
 </Project>

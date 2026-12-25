@@ -116,9 +116,13 @@ public sealed class AppServices : IDisposable
         Translation.Dispose();
     }
 
+    /// <summary>True when INSTANSLATOR_MODELS picks the models folder; the app then can't change it.</summary>
+    public static bool ModelsRootFromEnvironment => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("INSTANSLATOR_MODELS"));
+
     /// <summary>
-    /// INSTANSLATOR_MODELS, else the nearest 'models' folder at or above the app's folder (the repository's
-    /// during development), else %LOCALAPPDATA%\Instanslator\models. Downloaded packs go there too.
+    /// INSTANSLATOR_MODELS, else the folder chosen in the Packs window, else the nearest 'models' folder at or
+    /// above the app's folder (the repository's during development), else %LOCALAPPDATA%\Instanslator\models.
+    /// Downloaded packs go there too.
     /// </summary>
     private static string FindModelsRoot()
     {
@@ -126,6 +130,11 @@ public sealed class AppServices : IDisposable
         if (!string.IsNullOrWhiteSpace(fromEnvironment))
         {
             return Directory.CreateDirectory(fromEnvironment).FullName;
+        }
+
+        if (AppSettings.Load().ModelsFolder is { Length: > 0 } chosen)
+        {
+            return Directory.CreateDirectory(chosen).FullName;
         }
 
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)

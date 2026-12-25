@@ -1,7 +1,7 @@
 <Window x:Class="Instanslator.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Instanslator" Width="640" Height="560" MinWidth="460" MinHeight="300"
+        Title="Instanslator" Width="720" Height="560" MinWidth="720" MinHeight="360" MaxWidth="1060" MaxHeight="680"
         Background="#FAFAFA" FontFamily="Segoe UI" FontSize="14"
         WindowStartupLocation="CenterScreen">
   <Window.Resources>

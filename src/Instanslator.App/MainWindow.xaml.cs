@@ -24,7 +24,7 @@ public partial class MainWindow : Window
 
     private static readonly HttpClient Http = new();
 
-    private readonly PackStore _packs;
+    private PackStore _packs;
     private readonly DispatcherTimer _copiedTimer = new() { Interval = TimeSpan.FromSeconds(1.5) };
     private AppServices _services;
     private PackIndex? _index;
@@ -273,7 +273,11 @@ public partial class MainWindow : Window
         _busy = true; // no snipping while packs may be removed
         try
         {
-            new PacksWindow(_packs, _services.BuiltInOcrLanguages, RemovePack) { Owner = this }.ShowDialog();
+            new PacksWindow(
+                () => _packs,
+                _services.BuiltInOcrLanguages,
+                RemovePacks,
+                AppServices.ModelsRootFromEnvironment ? null : ChangeModelsFolderAsync) { Owner = this }.ShowDialog();
         }
         finally
         {
@@ -283,18 +287,56 @@ public partial class MainWindow : Window
         OnPairSelected();
     }
 
-    private void RemovePack(string pack)
+    private void RemovePacks(IReadOnlyList<string> packs)
     {
         // Unload everything first, so no model or OCR data file is still open.
         _warmUp?.Cancel();
         _services.Dispose();
+        var failed = new List<string>();
         try
         {
-            _packs.Remove(pack);
+            foreach (var pack in packs)
+            {
+                try
+                {
+                    _packs.Remove(pack);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    failed.Add($"{AppServices.DescribePack(pack)}: {ex.Message}");
+                }
+            }
         }
         finally
         {
             _services = AppServices.Create();
+        }
+
+        if (failed.Count > 0)
+        {
+            throw new IOException($"Could not remove:\n{string.Join("\n", failed)}");
+        }
+    }
+
+    /// <summary>Points the app at another models folder, moving the packs there first when <paramref name="move"/> is set.</summary>
+    private async Task ChangeModelsFolderAsync(string folder, bool move, IProgress<double> progress)
+    {
+        var current = _services.ModelsRoot;
+        _warmUp?.Cancel();
+        _services.Dispose(); // nothing may hold a model file open while it moves
+        try
+        {
+            if (move)
+            {
+                await ModelsFolder.MoveContentsAsync(current, folder, progress);
+            }
+
+            new AppSettings(folder).Save();
+        }
+        finally
+        {
+            _services = AppServices.Create();
+            _packs = new PackStore(Http, _services.ModelsRoot);
         }
     }
 
