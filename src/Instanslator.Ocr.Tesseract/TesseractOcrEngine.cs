@@ -63,6 +63,9 @@ public sealed class TesseractOcrEngine : IOcrEngine
             : [];
     }
 
+    /// <summary>Tesseract's name for a language's data file ("he" → "heb"); null if Tesseract has none listed.</summary>
+    public static string? CodeFor(string language) => TesseractCodes.GetValueOrDefault(language);
+
     public string Id => EngineId;
 
     public string DisplayName => "Tesseract 5 (offline)";

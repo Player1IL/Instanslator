@@ -1,4 +1,6 @@
 using System.ComponentModel;
+using System.IO;
+using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -7,6 +9,7 @@ using System.Windows.Interop;
 using System.Windows.Threading;
 using Instanslator.Core.Imaging;
 using Instanslator.Core.Ocr;
+using Instanslator.Core.Packs;
 using Instanslator.Core.Text;
 using Instanslator.Core.Translation;
 using Instanslator.Windows;
@@ -19,16 +22,23 @@ public partial class MainWindow : Window
     private const uint VirtualKeyT = 0x54;
     private const string BlockSeparator = "\n\n";
 
-    private readonly AppServices _services;
+    private static readonly HttpClient Http = new();
+
+    private readonly PackStore _packs;
     private readonly DispatcherTimer _copiedTimer = new() { Interval = TimeSpan.FromSeconds(1.5) };
+    private AppServices _services;
+    private PackIndex? _index;
+    private bool _fetchingIndex;
+    private CancellationTokenSource? _download;
     private HotKey? _hotKey;
     private bool _busy;
     private bool _updatingPickers;
     private CancellationTokenSource? _warmUp;
 
-    public MainWindow(AppServices services)
+    public MainWindow()
     {
-        _services = services;
+        _services = AppServices.Create();
+        _packs = new PackStore(Http, _services.ModelsRoot);
         InitializeComponent();
 
         _copiedTimer.Tick += (_, _) =>
@@ -37,23 +47,17 @@ public partial class MainWindow : Window
             SourceCopied.Visibility = TargetCopied.Visibility = Visibility.Hidden;
         };
 
-        SourceBox.ItemsSource = services.Sources;
-        if (services.Pairs.Count > 0)
-        {
-            SelectPair(services.Pairs[0]);
-        }
-        else
-        {
-            SnipButton.IsEnabled = SwapButton.IsEnabled = false;
-            ShowStatus(services.Problems.FirstOrDefault()
-                ?? "No language pair is ready: export translation models and get OCR data (see README).", error: true);
-        }
+        SourceBox.ItemsSource = AppServices.Languages;
+        SelectPair(FirstReadyPair() ?? new LanguagePair("he", "en"));
+        _ = FetchIndexAsync();
 
         SourceInitialized += (_, _) => RegisterHotKey();
         Closed += (_, _) =>
         {
             _hotKey?.Dispose();
             _warmUp?.Cancel();
+            _download?.Cancel();
+            _services.Dispose();
         };
     }
 
@@ -62,6 +66,20 @@ public partial class MainWindow : Window
             ? new LanguagePair(source.Code, target.Code)
             : null;
 
+    private static string PairName(LanguagePair pair) => $"{LanguageOption.NameOf(pair.Source)} → {LanguageOption.NameOf(pair.Target)}";
+
+    private static string Megabytes(long bytes) => $"{Math.Max(1, (bytes + 512 * 1024) / (1024 * 1024))} MB";
+
+    private bool IsReady(LanguagePair pair) => _services.PlanFor(pair, null).IsReady;
+
+    private LanguagePair? FirstReadyPair() =>
+        (from source in AppServices.Languages
+         from target in AppServices.Languages
+         where source != target
+         let pair = new LanguagePair(source.Code, target.Code)
+         where IsReady(pair)
+         select (LanguagePair?)pair).FirstOrDefault();
+
     // ── Language pickers ────────────────────────────────────────────────────────────────
 
     private void SelectPair(LanguagePair pair)
@@ -69,7 +87,7 @@ public partial class MainWindow : Window
         _updatingPickers = true;
         try
         {
-            SourceBox.SelectedItem = ((IEnumerable<LanguageOption>)SourceBox.ItemsSource).FirstOrDefault(l => l.Code == pair.Source);
+            SourceBox.SelectedItem = AppServices.Languages.FirstOrDefault(l => l.Code == pair.Source);
             FillTargets(pair.Target);
         }
         finally
@@ -80,12 +98,20 @@ public partial class MainWindow : Window
         OnPairSelected();
     }
 
-    /// <summary>Lists the selected source's targets, keeping <paramref name="preferred"/> when it is one of them.</summary>
+    /// <summary>Lists every language but the source; keeps <paramref name="preferred"/>, else picks one that is ready.</summary>
     private void FillTargets(string? preferred)
     {
-        var targets = SourceBox.SelectedItem is LanguageOption source ? _services.TargetsFor(source.Code) : [];
+        if (SourceBox.SelectedItem is not LanguageOption source)
+        {
+            return;
+        }
+
+        List<LanguageOption> targets = [.. AppServices.Languages.Where(l => l != source)];
         TargetBox.ItemsSource = targets;
-        TargetBox.SelectedItem = targets.FirstOrDefault(t => t.Code == preferred) ?? targets.FirstOrDefault();
+        TargetBox.SelectedItem = targets.FirstOrDefault(t => t.Code == preferred)
+            ?? targets.FirstOrDefault(t => IsReady(new LanguagePair(source.Code, t.Code)))
+            ?? targets.FirstOrDefault(t => t.Code == TranslationService.PivotLanguage)
+            ?? targets[0];
     }
 
     private void OnSourceChanged(object sender, SelectionChangedEventArgs e)
@@ -124,20 +150,169 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnPairSelected()
+    /// <summary>Gets the pair ready: loads it if installed, offers a download if it can be, or says why not.</summary>
+    private void OnPairSelected(bool retryIndex = true)
     {
         if (SelectedPair is not { } pair)
         {
             return;
         }
 
-        var reverse = new LanguagePair(pair.Target, pair.Source);
-        SwapButton.IsEnabled = _services.Pairs.Contains(reverse);
-        SwapButton.ToolTip = SwapButton.IsEnabled
-            ? $"Swap: {LanguageOption.NameOf(reverse.Source)} → {LanguageOption.NameOf(reverse.Target)}"
-            : $"Can't swap yet: {_services.WhyUnavailable(reverse)}";
+        _warmUp?.Cancel();
+        var plan = _services.PlanFor(pair, _index);
+        SnipButton.IsEnabled = plan.IsReady;
+        DownloadButton.Visibility = plan.Downloads.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-        _ = WarmUpAsync(pair);
+        if (plan.IsReady)
+        {
+            _ = WarmUpAsync(pair);
+        }
+        else if (plan.Downloads.Count > 0)
+        {
+            var size = plan.Downloads.Sum(_index!.SizeOf);
+            DownloadButton.Content = $"Download {Megabytes(size)}";
+            ShowStatus($"{PairName(pair)} needs {string.Join(" and ", plan.Downloads.Select(AppServices.DescribePack))} ({Megabytes(size)}). Click Download to get it.");
+        }
+        else if (_index is null && (_fetchingIndex || retryIndex))
+        {
+            ShowStatus("Checking which language packs can be downloaded…");
+            _ = FetchIndexAsync();
+        }
+        else
+        {
+            ShowStatus($"{PairName(pair)}: {plan.Problem}", error: true);
+        }
+    }
+
+    private async Task FetchIndexAsync()
+    {
+        if (_fetchingIndex)
+        {
+            return;
+        }
+
+        _fetchingIndex = true;
+        try
+        {
+            _index = await _packs.GetIndexAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            // Offline: installed pairs still work; the others say the repository can't be reached.
+        }
+        finally
+        {
+            _fetchingIndex = false;
+        }
+
+        if (SelectedPair is { } pair && !IsReady(pair) && _download is null)
+        {
+            OnPairSelected(retryIndex: false);
+        }
+    }
+
+    private async void OnDownloadClick(object sender, RoutedEventArgs e)
+    {
+        if (_download is not null)
+        {
+            _download.Cancel();
+            return;
+        }
+
+        if (SelectedPair is not { } pair || _index is not { } index)
+        {
+            return;
+        }
+
+        var downloads = _services.PlanFor(pair, index).Downloads;
+        long total = Math.Max(1, downloads.Sum(index.SizeOf)), done = 0;
+        string? error = null;
+        _download = new CancellationTokenSource();
+        SetControlsEnabled(false);
+        DownloadButton.Content = "Cancel";
+        try
+        {
+            foreach (var pack in downloads)
+            {
+                long before = done, size = index.SizeOf(pack);
+                ShowStatus($"Downloading {AppServices.DescribePack(pack)} ({Megabytes(size)})…");
+                var progress = new Progress<double>(p => DownloadButton.Content = $"Cancel · {(before + p * size) / total:P0}");
+                await _packs.InstallAsync(index, pack, progress, _download.Token);
+                done += size;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            error = "Download cancelled.";
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            error = $"Download failed: {ex.Message}";
+        }
+        finally
+        {
+            _download.Dispose();
+            _download = null;
+            SetControlsEnabled(true);
+        }
+
+        if (done > 0)
+        {
+            Reload();
+        }
+
+        OnPairSelected();
+        if (error is not null)
+        {
+            ShowStatus(error, error: true);
+        }
+    }
+
+    private void OnPacksClick(object sender, RoutedEventArgs e)
+    {
+        _busy = true; // no snipping while packs may be removed
+        try
+        {
+            new PacksWindow(_packs, _services.BuiltInOcrLanguages, RemovePack) { Owner = this }.ShowDialog();
+        }
+        finally
+        {
+            _busy = false;
+        }
+
+        OnPairSelected();
+    }
+
+    private void RemovePack(string pack)
+    {
+        // Unload everything first, so no model or OCR data file is still open.
+        _warmUp?.Cancel();
+        _services.Dispose();
+        try
+        {
+            _packs.Remove(pack);
+        }
+        finally
+        {
+            _services = AppServices.Create();
+        }
+    }
+
+    /// <summary>Starts over with what is installed now. Loaded models are dropped and load again on use.</summary>
+    private void Reload()
+    {
+        _warmUp?.Cancel();
+        _services.Dispose();
+        _services = AppServices.Create();
+    }
+
+    private void SetControlsEnabled(bool enabled)
+    {
+        SourceBox.IsEnabled = TargetBox.IsEnabled = SwapButton.IsEnabled = PacksButton.IsEnabled = enabled;
+        if (!enabled)
+        {
+            SnipButton.IsEnabled = false;
+        }
     }
 
     private async Task WarmUpAsync(LanguagePair pair)
@@ -145,25 +320,25 @@ public partial class MainWindow : Window
         _warmUp?.Cancel();
         _warmUp = new CancellationTokenSource();
         var token = _warmUp.Token;
-        var name = $"{LanguageOption.NameOf(pair.Source)} → {LanguageOption.NameOf(pair.Target)}";
-        ShowStatus($"Loading {name}…");
+        var services = _services;
+        ShowStatus($"Loading {PairName(pair)}…");
         try
         {
-            await _services.WarmUpAsync(pair, token);
+            await services.WarmUpAsync(pair, token);
             if (!token.IsCancellationRequested)
             {
-                ShowStatus($"Ready: {name}.");
+                ShowStatus($"Ready: {PairName(pair)}.");
             }
-        }
-        catch (OperationCanceledException)
-        {
         }
         catch (Exception ex)
         {
-            ShowStatus($"Could not load {name}: {ex.Message}", error: true);
+            // Cancelled, or the services were replaced under it: nothing to report.
+            if (!token.IsCancellationRequested)
+            {
+                ShowStatus($"Could not load {PairName(pair)}: {ex.Message}", error: true);
+            }
         }
     }
-
     // ── Snipping ────────────────────────────────────────────────────────────────────────
 
     private void RegisterHotKey()
@@ -196,7 +371,7 @@ public partial class MainWindow : Window
 
     private async Task SnipAsync()
     {
-        if (_busy || SelectedPair is not { } pair)
+        if (_busy || !SnipButton.IsEnabled || SelectedPair is not { } pair)
         {
             return;
         }

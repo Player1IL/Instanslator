@@ -11,6 +11,9 @@ namespace Instanslator.Core.Packs;
 /// <param name="Sha256">SHA-256 of the content, for LFS files only.</param>
 public sealed record PackFile(string Path, long Size, string GitOid, string? Sha256);
 
+/// <summary>A pack on this computer and its size in bytes.</summary>
+public sealed record InstalledPack(string Pack, long Size);
+
 /// <summary>Every file in the pack repository. A pack is a folder or a single file in it.</summary>
 public sealed class PackIndex(IReadOnlyList<PackFile> files)
 {
@@ -73,6 +76,29 @@ public sealed class PackStore(HttpClient http, string modelsRoot, string repo = 
         }
 
         return new PackIndex(files);
+    }
+
+    /// <summary>Installed translation models and Tesseract data files, however they got there (download or export).</summary>
+    public IReadOnlyList<InstalledPack> ListInstalled()
+    {
+        var packs = new List<InstalledPack>();
+        var translation = Path.Combine(ModelsRoot, "translation");
+        if (Directory.Exists(translation))
+        {
+            packs.AddRange(
+                from dir in Directory.EnumerateDirectories(translation)
+                where File.Exists(Path.Combine(dir, ModelManifest.FileName))
+                let size = new DirectoryInfo(dir).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length)
+                select new InstalledPack($"translation/{Path.GetFileName(dir)}", size));
+        }
+
+        var tesseract = Path.Combine(ModelsRoot, "ocr", "tesseract");
+        if (Directory.Exists(tesseract))
+        {
+            packs.AddRange(new DirectoryInfo(tesseract).EnumerateFiles("*.traineddata").Select(f => new InstalledPack($"ocr/tesseract/{f.Name}", f.Length)));
+        }
+
+        return [.. packs.OrderBy(p => p.Pack, StringComparer.Ordinal)];
     }
 
     public bool IsInstalled(string pack) => File.Exists(LocalPath(pack)) || Directory.Exists(LocalPath(pack));

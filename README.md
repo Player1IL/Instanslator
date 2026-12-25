@@ -173,8 +173,13 @@ dotnet run --project src/Instanslator.App
 
 Press **Ctrl+Alt+T** (or **Snip**), drag a rectangle around text, and the results window shows each
 text block with its translation. Pick the language pair in the toolbar. The screen is frozen when
-the snip starts, so menus and tooltips can be captured; Esc or right click cancels. Models are found
-in the nearest `models` folder at or above the app's folder, or in `INSTANSLATOR_MODELS`.
+the snip starts, so menus and tooltips can be captured; Esc or right click cancels.
+
+Models are found in `INSTANSLATOR_MODELS`, else the nearest `models` folder at or above the app's folder
+(the repository's during development), else `%LOCALAPPDATA%\Instanslator\models`. The pickers offer
+18 languages. A pair that is not installed shows a **Download** button when the pack repository has
+what it needs (OCR data, a model, or both halves of the way through English); click it again to
+cancel. **Packs** lists installed packs and removes them.
 
 ## Running the spikes
 

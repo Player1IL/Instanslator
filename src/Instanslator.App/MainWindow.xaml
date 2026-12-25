@@ -37,16 +37,22 @@
   <DockPanel>
     <!-- Toolbar -->
     <Border DockPanel.Dock="Top" Background="White" BorderBrush="#E0E0E0" BorderThickness="0,0,0,1" Padding="12,10">
-      <StackPanel Orientation="Horizontal">
+      <DockPanel>
+        <Button x:Name="PacksButton" DockPanel.Dock="Right" Content="Packs" Padding="12,4" Click="OnPacksClick"
+                ToolTip="See and remove installed language packs" />
+        <StackPanel Orientation="Horizontal">
         <Button x:Name="SnipButton" Content="Snip" FontWeight="SemiBold" Padding="18,6" MinWidth="80"
                 Click="OnSnipClick" ToolTip="Snip a region of the screen (Ctrl+Alt+T)" />
         <ComboBox x:Name="SourceBox" Margin="14,0,0,0" MinWidth="130" VerticalContentAlignment="Center"
                   DisplayMemberPath="Name" SelectionChanged="OnSourceChanged" ToolTip="Language of the text on screen" />
         <Button x:Name="SwapButton" Content="⇄" Margin="6,0" Width="36" FontSize="16" Padding="0,2,0,4"
-                Click="OnSwapClick" ToolTipService.ShowOnDisabled="True" />
+                Click="OnSwapClick" ToolTip="Swap languages" />
         <ComboBox x:Name="TargetBox" MinWidth="130" VerticalContentAlignment="Center"
                   DisplayMemberPath="Name" SelectionChanged="OnTargetChanged" ToolTip="Language to translate into" />
-      </StackPanel>
+        <Button x:Name="DownloadButton" Margin="10,0,0,0" Padding="12,4" Visibility="Collapsed" Click="OnDownloadClick"
+                ToolTip="Download what this language pair needs" />
+        </StackPanel>
+      </DockPanel>
     </Border>
 
     <!-- Status -->

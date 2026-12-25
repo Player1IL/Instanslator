@@ -1,8 +1,9 @@
-using System.Globalization;
 using System.IO;
 using Instanslator.Core.Imaging;
 using Instanslator.Core.Ocr;
+using Instanslator.Core.Packs;
 using Instanslator.Core.Pipeline;
+using Instanslator.Core.Text;
 using Instanslator.Core.Translation;
 using Instanslator.Ocr.Tesseract;
 using Instanslator.Ocr.Windows;
@@ -15,17 +16,7 @@ public sealed record LanguageOption(string Code)
 {
     public string Name => NameOf(Code);
 
-    public static string NameOf(string code)
-    {
-        try
-        {
-            return CultureInfo.GetCultureInfo(code).EnglishName;
-        }
-        catch (CultureNotFoundException)
-        {
-            return code;
-        }
-    }
+    public static string NameOf(string code) => LanguageInfo.Name(code);
 }
 
 /// <summary>
@@ -33,40 +24,49 @@ public sealed record LanguageOption(string Code)
 /// </summary>
 public sealed class AppServices : IDisposable
 {
-    private AppServices(string? modelsRoot, OcrService ocr, TranslationService translation, IReadOnlyList<string> problems)
+    /// <summary>The languages offered in the pickers; packs for them are downloaded on demand.</summary>
+    public static readonly IReadOnlyList<LanguageOption> Languages =
+    [
+        .. new[] { "en", "he", "ru", "uk", "es", "fr", "de", "it", "tr", "nl", "el", "hi", "ar", "zh", "ko", "pt", "ja", "pl" }
+            .Select(code => new LanguageOption(code))
+            .OrderBy(l => l.Name, StringComparer.CurrentCulture),
+    ];
+
+    private AppServices(string modelsRoot, OcrService ocr, TranslationService translation, IReadOnlyList<string> problems)
     {
         ModelsRoot = modelsRoot;
         Ocr = ocr;
         Translation = translation;
         Pipeline = new ImageTranslator(ocr, translation);
         Problems = problems;
-        Pairs = [.. translation.AvailablePairs
-            .Where(p => ocr.AvailableLanguages.Contains(p.Source, StringComparer.OrdinalIgnoreCase))];
     }
 
-    /// <summary>Languages that can be read and translated from, in name order.</summary>
-    public IReadOnlyList<LanguageOption> Sources =>
-        [.. Pairs.Select(p => p.Source).Distinct().Select(c => new LanguageOption(c)).OrderBy(l => l.Name, StringComparer.CurrentCulture)];
-
-    /// <summary>Languages the given source translates into, in name order.</summary>
-    public IReadOnlyList<LanguageOption> TargetsFor(string source) =>
-        [.. Pairs.Where(p => p.Source == source).Select(p => new LanguageOption(p.Target)).OrderBy(l => l.Name, StringComparer.CurrentCulture)];
-
-    /// <summary>Why a pair is not offered, for the swap button's hint.</summary>
-    public string WhyUnavailable(LanguagePair pair)
+    /// <summary>Offered languages that Windows OCR reads: part of Windows, so there is no pack to download or remove.</summary>
+    public IReadOnlyList<LanguageOption> BuiltInOcrLanguages =>
+    [
+        .. Languages.Where(l => Ocr.Engines.Any(e => e.Id == WindowsOcrEngine.EngineId && e.Languages.Contains(l.Code, StringComparer.OrdinalIgnoreCase))),
+    ];
+    /// <summary>A pack as the user sees it: "Hebrew → English model", "Hebrew OCR data".</summary>
+    public static string DescribePack(string pack)
     {
-        bool canRead = Ocr.AvailableLanguages.Contains(pair.Source, StringComparer.OrdinalIgnoreCase);
-        bool canTranslate = Translation.AvailablePairs.Contains(pair);
-        var name = $"{LanguageOption.NameOf(pair.Source)} → {LanguageOption.NameOf(pair.Target)}";
-        return (canRead, canTranslate) switch
+        var parts = pack.Split('/');
+        if (parts is ["translation", var name] && name.Split('-') is [var source, var target])
         {
-            (false, false) => $"{name} needs a translation model (tools/model-export/export-models.ps1 -Pair {pair}) and OCR data for {LanguageOption.NameOf(pair.Source)}.",
-            (false, true) => $"{name} needs OCR data for {LanguageOption.NameOf(pair.Source)} (tools/ocr-data/get-tessdata.ps1).",
-            _ => $"{name} needs a translation model (tools/model-export/export-models.ps1 -Pair {pair}).",
-        };
-    }
+            return $"{LanguageInfo.Name(source)} → {LanguageInfo.Name(target)} model";
+        }
 
-    public string? ModelsRoot { get; }
+        var ocrLanguage = Languages.FirstOrDefault(l => TesseractOcrEngine.CodeFor(l.Code) is { } code && pack == PackStore.TesseractPack(code));
+        return ocrLanguage is not null ? $"{ocrLanguage.Name} OCR data" : pack;
+    }
+    /// <summary>What <paramref name="pair"/> still needs; <paramref name="index"/> is null when the pack repository was not reached.</summary>
+    public PackPlan PlanFor(LanguagePair pair, PackIndex? index) =>
+        PackPlanner.Plan(
+            pair,
+            Ocr.AvailableLanguages,
+            Translation.AvailablePairs,
+            index,
+            language => TesseractOcrEngine.CodeFor(language) is { } code ? PackStore.TesseractPack(code) : null);
+    public string ModelsRoot { get; }
 
     public OcrService Ocr { get; }
 
@@ -74,8 +74,6 @@ public sealed class AppServices : IDisposable
 
     public ImageTranslator Pipeline { get; }
 
-    /// <summary>Pairs the app can handle end to end: an OCR engine reads the source and a model translates it.</summary>
-    public IReadOnlyList<LanguagePair> Pairs { get; }
 
     /// <summary>Setup problems worth showing (no models folder, unreadable manifests…).</summary>
     public IReadOnlyList<string> Problems { get; }
@@ -84,19 +82,16 @@ public sealed class AppServices : IDisposable
     {
         var problems = new List<string>();
         var modelsRoot = FindModelsRoot();
-        if (modelsRoot is null)
-        {
-            problems.Add("No models folder found. Set INSTANSLATOR_MODELS or put 'models' next to the app or in a parent folder.");
-        }
 
         var ocr = new OcrService(
             [
                 new WindowsOcrEngine(),
-                new TesseractOcrEngine(new TesseractOcrOptions { DataPath = Path.Combine(modelsRoot ?? "", "ocr", "tesseract") }),
+                new TesseractOcrEngine(new TesseractOcrOptions { DataPath = Path.Combine(modelsRoot, "ocr", "tesseract") }),
             ],
             new OcrServiceOptions { EnginePreference = [WindowsOcrEngine.EngineId, TesseractOcrEngine.EngineId] });
 
-        var catalog = modelsRoot is null ? ModelCatalog.Empty : ModelCatalog.Scan(Path.Combine(modelsRoot, "translation"));
+        var translationRoot = Path.Combine(modelsRoot, "translation");
+        var catalog = Directory.Exists(translationRoot) ? ModelCatalog.Scan(translationRoot) : ModelCatalog.Empty;
         var translation = new TranslationService([new MarianEngine()], catalog);
         problems.AddRange(translation.Problems);
 
@@ -121,13 +116,16 @@ public sealed class AppServices : IDisposable
         Translation.Dispose();
     }
 
-    /// <summary>INSTANSLATOR_MODELS, else the nearest 'models' folder at or above the app's folder (the repository's during development).</summary>
-    private static string? FindModelsRoot()
+    /// <summary>
+    /// INSTANSLATOR_MODELS, else the nearest 'models' folder at or above the app's folder (the repository's
+    /// during development), else %LOCALAPPDATA%\Instanslator\models. Downloaded packs go there too.
+    /// </summary>
+    private static string FindModelsRoot()
     {
         var fromEnvironment = Environment.GetEnvironmentVariable("INSTANSLATOR_MODELS");
         if (!string.IsNullOrWhiteSpace(fromEnvironment))
         {
-            return Directory.Exists(fromEnvironment) ? Path.GetFullPath(fromEnvironment) : null;
+            return Directory.CreateDirectory(fromEnvironment).FullName;
         }
 
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
@@ -139,6 +137,7 @@ public sealed class AppServices : IDisposable
             }
         }
 
-        return null;
+        return Directory.CreateDirectory(
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Instanslator", "models")).FullName;
     }
 }
